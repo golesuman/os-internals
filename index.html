@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OS Internals — how operating systems actually work</title>
+  <meta name="description" content="OS Internals is a local, interactive course on how operating systems work: processes, virtual memory, concurrency, filesystems, and containers.">
+  <script>
+    (function () {
+      var theme = 'light';
+      try {
+        var saved = localStorage.getItem('osi:theme');
+        if (saved === 'light' || saved === 'dark') {
+          theme = saved;
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          theme = 'dark';
+        }
+      } catch (err) {}
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar" aria-label="Site header">
+    <div class="topbar-inner">
+      <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Open course navigation" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <a class="brand" href="#/" aria-label="OS Internals home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26">
+            <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="var(--accent)"/>
+            <rect x="6.25" y="6.25" width="4.75" height="4.75" rx="1.1" fill="var(--on-accent)"/>
+            <rect x="13" y="6.25" width="4.75" height="4.75" rx="1.1" fill="var(--on-accent)" opacity=".52"/>
+            <rect x="6.25" y="13" width="4.75" height="4.75" rx="1.1" fill="var(--on-accent)" opacity=".52"/>
+            <rect x="13" y="13" width="4.75" height="4.75" rx="1.1" fill="var(--on-accent)"/>
+          </svg>
+        </span>
+        <span class="brand-text">OS Internals</span>
+      </a>
+      <span class="topbar-tag">how operating systems actually work</span>
+      <div class="topbar-actions">
+        <button class="search-trigger" id="search-trigger" type="button" aria-label="Search the course" aria-haspopup="dialog">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m12.6 12.6 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span class="search-trigger-label">Search</span>
+          <kbd class="search-kbd" id="search-kbd">⌘K</kbd>
+        </button>
+        <button class="icon-btn theme-btn" id="theme-btn" type="button" aria-label="Switch to dark theme" title="Switch to dark theme" aria-pressed="false">
+          <svg class="theme-icon icon-moon" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M16.2 12.3A6.6 6.6 0 0 1 7.7 3.8 6.6 6.6 0 1 0 16.2 12.3Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <svg class="theme-icon icon-sun" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.6v2.1M10 16.3v2.1M1.6 10h2.1M16.3 10h2.1M4.1 4.1l1.5 1.5M14.4 14.4l1.5 1.5M15.9 4.1l-1.5 1.5M5.6 14.4l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <div class="backdrop" id="backdrop" hidden></div>
+
+    <aside class="sidebar" id="sidebar" aria-label="Course navigation">
+      <div class="sidebar-head">
+        <div class="sidebar-title-row">
+          <span class="eyebrow">Course</span>
+          <button class="icon-btn sidebar-close" id="sidebar-close" type="button" aria-label="Close course navigation">
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="progress-line">
+          <span id="progress-count">0 of 16 complete</span>
+          <span class="mono-muted" id="progress-pct">0%</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-label="Course completion" aria-valuemin="0" aria-valuemax="16" aria-valuenow="0" id="progress-bar">
+          <span class="progress-fill" id="progress-fill"></span>
+        </div>
+      </div>
+      <nav class="course-nav" id="course-nav" aria-label="Lessons"></nav>
+      <div class="sidebar-foot">
+        <span class="eyebrow sidebar-foot-label">Playgrounds &amp; drill</span>
+        <a class="tool-link" href="#/playground/scheduler" data-tool="scheduler">
+          <span class="tool-link-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16"><rect x="2.6" y="4" width="5" height="4.5" rx="1" fill="currentColor"/><rect x="9" y="4" width="3" height="4.5" rx="1" fill="currentColor" opacity=".55"/><rect x="13.4" y="4" width="4" height="4.5" rx="1" fill="currentColor"/><rect x="2.6" y="11.5" width="8" height="4.5" rx="1" fill="currentColor" opacity=".55"/><rect x="12" y="11.5" width="5.4" height="4.5" rx="1" fill="currentColor"/></svg>
+          </span>
+          <span><strong>Scheduler Lab</strong><small>Compare five CPU policies</small></span>
+        </a>
+        <a class="tool-link" href="#/playground/paging" data-tool="paging">
+          <span class="tool-link-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16"><rect x="2.6" y="2.6" width="6.2" height="6.2" rx="1.2" fill="currentColor"/><rect x="11.2" y="2.6" width="6.2" height="6.2" rx="1.2" fill="currentColor" opacity=".45"/><rect x="2.6" y="11.2" width="6.2" height="6.2" rx="1.2" fill="currentColor" opacity=".45"/><rect x="11.2" y="11.2" width="6.2" height="6.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          </span>
+          <span><strong>Page Replacement Lab</strong><small>FIFO, LRU, Clock, OPT</small></span>
+        </a>
+        <a class="tool-link" href="#/drill/intuition" data-tool="drill">
+          <span class="tool-link-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="3.4" fill="currentColor"/></svg>
+          </span>
+          <span><strong>OS Intuition Drill</strong><small>8 scenarios, one at a time</small></span>
+        </a>
+        <button class="reset-progress" id="reset-progress" type="button">Reset progress</button>
+      </div>
+    </aside>
+
+    <main class="main" id="main" tabindex="-1">
+      <div id="view" class="view-root"></div>
+    </main>
+  </div>
+
+  <div class="modal-layer" id="search-modal" hidden>
+    <div class="modal search-modal" role="dialog" aria-modal="true" aria-labelledby="search-title">
+      <h2 class="sr-only" id="search-title">Search OS Internals</h2>
+      <div class="search-head">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m12.6 12.6 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="search-input" class="search-input" type="search" placeholder="Search lessons, concepts, labs, drill…" autocomplete="off" spellcheck="false" aria-label="Search lessons, concepts, labs and drill" aria-controls="search-results">
+        <button class="icon-btn" id="search-close" type="button" aria-label="Close search" tabindex="-1">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="search-results" id="search-results" role="listbox" aria-label="Search results"></div>
+      <div class="search-foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+        <span><kbd>Enter</kbd> open</span>
+        <span><kbd>Esc</kbd> close</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-layer" id="confirm-modal" hidden>
+    <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+      <span class="eyebrow">Confirm</span>
+      <h2 id="confirm-title">Reset progress?</h2>
+      <p id="confirm-desc">This clears completed lessons, your last position, and the drill best score. It cannot be undone.</p>
+      <div class="confirm-actions">
+        <button class="btn btn-ghost" id="confirm-cancel" type="button">Cancel</button>
+        <button class="btn btn-danger" id="confirm-ok" type="button">Reset progress</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="sr-only" id="live" aria-live="polite" aria-atomic="true"></div>
+  <noscript><div class="noscript">OS Internals needs JavaScript for its interactive lessons.</div></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
