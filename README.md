@@ -68,7 +68,8 @@ os-internals/
   js/
     app.js                 boot, router, theme, drawer, search, persistence, lesson player, autoplay
     lessons.js             MODULES, 16 LESSONS, SEARCH_TOOLS, getLesson, getLessonPosition, buildSearchIndex
-    views.js               declarative view specs → DOM, keyed morph diff, unknown-kind guard
+    icons.js               original 50-icon stroke set (24×24, currentColor); ICON_NAMES, hasIcon, icon()
+    views.js               declarative view specs → diagram DOM, wired SVG graphs, keyed morph diff
     scheduler.js           pure node-safe scheduling model: simulate, comparePolicies, bestByMetric, presets
     paging.js              pure node-safe paging model: simulatePaging, faultMatrix, findAnomaly, presets
     playground.js          Scheduler Lab UI (imports scheduler.js)
@@ -80,7 +81,7 @@ os-internals/
     smoke.py               CDP end-to-end tests in headless Chromium; --shots captures screenshots
 ```
 
-`tests/` and `js/scheduler.js` / `js/paging.js` are runnable in Node. `app.js`, `views.js` and the lab UIs touch the DOM only inside functions, so they are not imported by the Node tests (the validator imports `VIEW_KINDS` from `views.js`).
+`tests/` and `js/scheduler.js` / `js/paging.js` are runnable in Node. `app.js`, `views.js` and the lab UIs touch the DOM only inside functions, so they are not imported by the Node tests. The validator imports `VIEW_KINDS` from `views.js` and `ICON_NAMES` / `hasIcon` from `icons.js`.
 
 ### Routes
 
@@ -145,32 +146,41 @@ Conventions:
 - **Keep it legible at 390 px.** No fixed-width tables or long unbroken strings in view specs; the smoke test checks every step at 390×844 for horizontal overflow and a minimum view width.
 - **Hedge sample timings.** “~1–5 µs (illustrative)” is better than a false precision.
 
+### Visual layer and icons
+
+The lesson stage is diagram-first. `js/views.js` turns each declarative `view` spec into drawn UI: icon cards, hardware illustrations, bit-field bars, physical-memory racks, heap strips, wait-for graphs and Gantt charts. Nothing in the stage is a plain bulleted text list; longer explanation stays in the step panel, and details inside the stage are kept to short labels, chips and clamped micro-copy.
+
+- **Icons** live in `js/icons.js`: 50 original 24×24 stroke shapes (`cpu`, `ram`, `disk`, `ssd`, `nic`, `network`, `kernel`, `program`, `browser`, `editor`, `compiler`, `process`, `thread`, `file`, `folder`, `socket`, `pipe`, `page`, `frame`, `tlb`, `lock`, `semaphore`, `clock`, `signal`, `container`, `queue`, `cursor`, `db`, `heap`, `stack`, `code`, `shield`, `bolt`, `alert`, `check`, `arrow`, `split`, `merge`, `gear`, `server`, `layers`, `user`, `sleep`, `spin`, `key`, `journal`, `box`, `window`, `chip`, `flow`). Every shape uses `currentColor`, `stroke-width` 1.6 and no external files. `ICON_NAMES`, `hasIcon(name)` and `icon(name, {size, className, title})` are exported; the module is Node-safe at import time.
+- **Adding an icon**: add the name to `ICON_NAMES` and its shape array to `S` in `js/icons.js` (shapes are `[tag, attrs]` pairs drawn in a 24×24 viewBox, default `fill="none"`), then run the validator. It checks that names are unique and that every required icon exists; it also rejects any `icon` field in lesson specs that names an unknown icon.
+- **Using an icon in a spec**: set the optional `icon` field on supported items (`kv` rows, `layers` parts/items, `steps` items, `path` nodes, `states` nodes, `cost` items, `addr` chips, split-panel items/sides, frame groups, fsblocks groups/flow steps, and so on). When `icon` is omitted, the renderer infers one from the label and detail via keyword rules (`inferIcon`) and small maps for path labels (`NODE_ICONS`) and address chips; most steps rely on this inference.
+- **Graphs**: `states`, `waitgraph` and `path` render HTML nodes and then wire their own SVG connectors in real pixel coordinates (`wireGraphs` / `drawGraph`), so arrows and labels stay crisp and reflow on resize. `states` and `waitgraph` show a true graph above 640 px and a compact vertical flow (with edge labels and a closing-cycle badge) below it. `path` uses a wrapping grid that becomes a single vertical column on narrow screens.
+- **Diagram motion**: active nodes carry an accent border/tint; a small accent token travels along the active edge (or pulses down a layer bus). All pulses and spinners are disabled under `prefers-reduced-motion`; the token then rests mid-edge.
+- **Contrast**: diagrams use the same tone variables (`--accent`, `--success`, `--warn`, `--bad`, and their tints/inks) as the rest of the app, so both themes stay within the 4.5:1 text contract tested by `tests/contrast.mjs`.
+
 ### View kinds
 
-Views are plain object specs rendered by `js/views.js` and diffed into the stage with a keyed morph. Unknown kinds log a `console.error` and render nothing; the validator rejects any kind not in `VIEW_KINDS`. Required fields are listed; `caption` is required for all kinds and `kind` selects the builder.
+Views are plain object specs rendered by `js/views.js` and diffed into the stage with a keyed morph. Unknown kinds log a `console.error` and render nothing; the validator rejects any kind not in `VIEW_KINDS`. Required fields are listed below; `caption` is required for all kinds and `kind` selects the builder. `icon` is optional wherever listed and must be one of `ICON_NAMES` when present.
 
 | Kind | What it draws | Key fields |
 | --- | --- | --- |
-| `steps` | Vertical numbered list with active/good/bad/warn states | `items[{title, text, state?, tag?}]` |
-| `kv` | Key/value rows with notes and tone bars | `rows[{k, v, note?, tone?}]` |
-| `layers` | Stacked structure boxes **or** a two-column split comparison | `layers[{label, detail, tags?, tone?}]` or `split{left, right}` with `{title, kicker?, items[{label, detail, tone?}]}` |
-| `path` | Wrapping pipeline of nodes with optional callout cards | `nodes[{label, detail, state?, badge?}]`, `callouts[{label, text, tone?}]*` |
-| `annotation` | Code/prose lines with line numbers, notes and annotation cards | `lines[{text, state?, note?}]`, `annotations[{label, text}]`, `title?` (blank `text` allowed) |
-| `cost` | Label/value bars for relative costs | `items[{label, value, pct, note?, tone?}]` (`pct` 0–100) |
-| `states` | State cards + transition list (e.g. process lifecycle) | `nodes[{id, label, detail, state?}]`, `transitions[{from, to, label, state?}]` |
-| `timeline` | Gantt lanes with ticks, coloured segments and marker notes | `ticks[]` (ascending), `lanes[{label, segments[{start, end, label?, tone?}]}]`, `markers[{at, label}]*` |
-| `addr` | Address-bit split with example chips and formula | `bits`, `fields[{label, bits, tone?}]` (bits must sum to `bits`), `example{chips[{label, value, tone?}], formula}` |
-| `pagetable` | TLB entries/lookup, level chain, PTE table and result banner | `tlb{entries, lookup}*`, `levels[{label, value, note?, state?}]*`, `rows[{vpn, pfn, flags[], state?}]*`, `result{tone, text}*` (at least one section) |
-| `frames` | Frame slots, optional access banner + counters, **or** comparison groups | `frames[{page, badge?, state?}]` + `access{page, result:'hit'|'miss', evicted?}` + `counters{faults, hits, accesses}` + `queue[]*`, or `groups[{label, frames[], meta?, tone?}]` |
-| `memmap` | Address-space layout stack with growth markers | `regions[{label, detail, tag?, tone?, grows?:'up'|'down', size?}]` |
-| `freelist` | Heap blocks with header strips, sizes and free-list links | `blocks[{addr?, size, state?, header?, label}]`, `links[{from, to, label?}]*` |
-| `interleave` | Per-thread code columns, observed interleaving steps, memory + outcome | `threads[{id, label, tone?, code[{op, detail}]}]`, `order[{thread, op, effect, state?}]`, `memory{label, value, state?}`, `outcome{tone, label, text}*` |
-| `lock` | Lock card with owner, wait queue and action line | `name`, `mode:'spin'|'sleep'`, `state`, `owner{thread, detail}*`, `queue[{thread, state, detail?}]`, `action{thread, text, tone?}*` |
-| `buffer` | Ring of bounded-buffer slots, head/tail flags, condition cards, actors | `capacity`, `slots[{item, state?}]` (length = capacity), `head?`, `tail?`, `counts{count, in?, out?}`, `conditions[{name, state, detail, waiters?}]`, `actors[{thread, action, state?}]*` |
-| `waitgraph` | Wait-for chain (cycles close on a repeated node) + verdict | `nodes[{id, label, type:'thread'|'resource', detail?, state?}]`, `edges[{from, to, label?}]`, `verdict{tone, title, text}*` |
-| `fsblocks` | Named block groups (superblock, bitmaps, inode table, data, journal…) | `groups[{label, note?, blocks[{label, detail?, state?}]}]` |
-
-Common `tone` values: `accent`, `good`, `warn`, `bad`, `neutral`; timeline segments also use `a`–`d`. View labels come from the lesson data and are inserted with DOM APIs (`textContent`); nothing in a view is interpreted as HTML.
+| `steps` | Connected flow of numbered cards with icon tiles and arrow connectors (horizontal desktop, vertical mobile) | `items[{title, text, state?, tag?, icon?}]` |
+| `kv` | Two-column grid of icon comparison cards with tone left bars (single column on mobile, last odd card spans the row) | `rows[{k, v, note?, tone?, icon?}]` |
+| `layers` | **Stack** (`mode:'stack'` or `layers` present): program cards with icons → kernel band with component tiles → hardware band with drawn CPU/RAM/disk/NIC art, joined by labelled bus connectors and optional pulse. **Split** (`split`): two architecture panels with icon rows, optional vertical flow connectors and a foot line. | `layers[{role:'programs'\|'kernel'\|'hardware', label, detail, tone?, active?, icon?, items[{label, icon?, tone?}], parts[{label, icon?, meta?, art?}]}]`, `links[{label, active?}]`, `pulse?`; or `split{left, right}` with `{title, kicker?, tone?, icon?, flow?, foot?, footIcon?, items[{label, detail, tone?, icon?}]}` |
+| `path` | Flowchart of component cards with icons; sequential arrow connectors are wired by SVG; the active node is highlighted and a token travels on the active edge | `nodes[{label, detail, state?, badge?, icon?}]`, `callouts[{label, text, tone?}]*` |
+| `states` | Desktop state-machine graph: rounded nodes on a canvas with arrowed edges and edge labels, current state highlighted, token moving along the first active transition. Mobile: vertical node flow plus transition chips. `transitions.from/to` may use node ids or node labels. | `nodes[{id, label, detail, state?, icon?}]`, `transitions[{from, to, label, state?}]` |
+| `pagetable` | TLB card with lookup badge and entries; level walk chain (CR3 → … → frame) with arrows; PTE tiles (VPN → PFN + flags); result banner | `tlb{entries[{vpn, pfn, state?}], lookup[{vpn, result, pfn?}]}*`, `levels[{label, value, note?, state?}]*`, `rows[{vpn, pfn, flags[], state?}]*`, `result{tone, text}*` (at least one section) |
+| `addr` | Bit-field bar with endpoint bit numbers and bracket hints, example node chain with icons/arrows, formula strip | `bits`, `fields[{label, bits, tone?}]` (bits must sum to `bits`), `example{chips[{label, value, tone?, icon?}], formula}` |
+| `frames` | Physical-memory racks: frame tiles with big page numbers, frame index and state badges, access strip, counters, order chips; or side-by-side rack cards for comparison (e.g. FIFO 3 vs 4 frames) | `frames[{page, badge?, state?}]` + `access{page, result:'hit'\|'miss', evicted?}` + `counters{faults, hits, accesses}` + `queue[]*`, or `groups[{label, frames[], meta?, tone?, icon?}]` |
+| `memmap` | Vertical address-space map: address labels on the left, tinted region blocks with icons, permission tags and growth markers | `regions[{label, detail, addr?, tag?, tone?, grows?:'up'\|'down', icon?, size?}]` |
+| `freelist` | Contiguous heap strip: block headers (address/size), coloured state headers for new/split/coalesced blocks, payload labels, flag line and free-list link chips | `blocks[{addr?, size, state?, header?, label}]`, `links[{from, to, label?}]*` |
+| `interleave` | Two thread lanes with op-chip flows (`load › add › store`), a numbered trace of interleaved steps joined by arrows, and a memory + outcome result row | `threads[{id, label, tone?, code[{op, detail}]}]`, `order[{thread, op, effect, state?}]`, `memory{label, value, state?}`, `outcome{tone, label, text}*` |
+| `lock` | Lock device card (large lock glyph, name, state/mode tags) beside an owner badge and a wait queue of thread chips; an action strip below | `name`, `mode:'spin'\|'sleep'`, `state`, `owner{thread, detail}*`, `queue[{thread, state, detail?}]`, `action{thread, text, tone?}*` |
+| `buffer` | Bounded-buffer slot grid with head/tail pointer row, counts, three condition tiles with icons/waiters, and actor rows | `capacity`, `slots[{item, state?}]` (length = capacity), `head?`, `tail?`, `counts{count, in?, out?}`, `conditions[{name, state, detail, waiters?}]`, `actors[{thread, action, state?}]*` |
+| `waitgraph` | Desktop wait-for graph: resource and thread nodes positioned as a cycle (2×2) or chain, SVG arrow edges with labels, red cycle edges/nodes, token on the first edge of a cycle. Mobile: vertical chain with edge labels and a cycle-closing badge. Verdict card below. | `nodes[{id, label, type:'thread'\|'resource', detail?, state?}]`, `edges[{from, to, label?, state?}]`, `verdict{tone, title, text}*` |
+| `fsblocks` | Disk-layout bands (superblock, bitmaps, inode table, data blocks, journal, overlay layers) with icon headers and state-coloured cells; optional numbered flow strip (write → commit → checkpoint) above the bands | `groups[{label, note?, blocks[{label, detail?, state?}], icon?, tone?}]`, `flow[{label, icon?}]*` |
+| `timeline` | Gantt chart: tick axis, vertical gridlines, labelled lanes with solid bars, marker lines and marker notes | `ticks[]` (ascending), `lanes[{label, segments[{start, end, label?, tone?}]}]`, `markers[{at, label}]*` |
+| `annotation` | Code window with title bar, line numbers, active/good/bad line tints and inline notes; annotation cards with icons below | `lines[{text, state?, note?}]`, `annotations[{label, text}]`, `title?` (blank `text` allowed) |
+| `cost` | Icon-led bar-chart rows: label + value line, track with quarter tick marks and tone bar, note caption | `items[{label, value, pct, note?, tone?, icon?}]` (`pct` 0–100) |
 
 ---
 
@@ -299,7 +309,7 @@ Eight scenarios, one at a time: scheduling response time, the convoy effect, TLB
 Run all commands from `os-internals/`.
 
 ```bash
-# 1. Content, search index, scheduler model and paging model (57 checks, exit 0 on success)
+# 1. Icon set, content schema, search index, scheduler model and paging model (58 checks, exit 0 on success)
 node tests/validate-data.mjs
 
 # 2. Design tokens + WCAG contrast matrix for both themes (196 text/bg pairs)
@@ -312,6 +322,7 @@ python3 tests/smoke.py
 python3 tests/smoke.py --shots
 ```
 
+- **Icon and schema checks** verify 50 unique icon names, every requested icon, and that every optional `icon` field in a view spec names a known icon. The content checks also require 16 lessons, 5–7 steps each, 35–80 word bodies, 3 learn items, 3 takeaways, a 4-option quiz, every view kind used, and well-formed view shapes (including `layers` stacks/splits, `fsblocks` flows, `memmap` addresses and `states` transitions).
 - **Scheduler tests** cover hand-computed FCFS/SJF/STCF/RR/MLFQ cases, preemption events, MLFQ demotion/boost, idle gaps, simultaneous arrivals, tie-breaking, single jobs, the wait identity on every preset × policy × quantum, deterministic output, compare/best helpers and invalid input. The classic FCFS example asserts 24/26/28 turnarounds (avg 26.00) and 0/23/25 responses (avg 16.00).
 - **Paging tests** assert exact fault counts for all four algorithms at 3, 4 and 5 frames on the Belady string, the FIFO (and Clock) anomalies, LRU's stack property at every access, OPT ≤ the others, one-hot-page and single-frame cases, the repeated-page string (FIFO/LRU/Clock 4, OPT 3), FIFO/LRU/OPT/Clock victim mechanics, matrix/anomaly helpers, presets and parser validation.
 - **Contrast** parses the light and dark token blocks from `styles.css`, checks the required design-system token values, composites every alpha tint over `bg`, `surface` and `surface-2`, and verifies 98 text/background pairs per theme (ink, ink-2, accent-ink, success-ink, warn-ink, bad-ink over all surfaces/tints, solid tone fills, on-accent, on-bad, inverted toast). Decorative tokens (`ink-3`, `line`, `line-strong`) are exempt from text contrast and guarded against use as a `color:` declaration.
@@ -335,6 +346,7 @@ The `.qa/` directory is generated QA output and is not needed to run the app.
 
 ## Judgment calls and notes
 
+- **Diagram-first visual layer.** After the first build, feedback was that lesson steps read as text rather than visuals. The visual layer was reworked without changing the lesson bodies: `layers` became an architecture stack (program cards, kernel component band, drawn CPU/RAM/disk/NIC art, bus connectors and pulse) or a split panel comparison; `states` and `waitgraph` became wired graphs; `path` became a flowchart; `steps` and `kv` became icon-card flows/grids; and `addr`, `pagetable`, `frames`, `memmap`, `freelist`, `interleave`, `lock`, `buffer`, `fsblocks`, `timeline`, `annotation` and `cost` were redrawn. State transition labels and a few stage details were shortened so diagrams stay legible; the step bodies and callouts still carry the full explanation. The only new runtime module is `js/icons.js` (50 original stroke icons); validation now checks icon names as well as view shapes (58 checks). The 21 required screenshots were regenerated.
 - **FCFS classic example arithmetic.** The brief's illustrative calculation (“C 29”, `(0+25+27)/3`) does not match the stated formulas. A(0,24), B(1,3), C(2,3) gives C completion 30 → turnaround 28; B and C first run at 24 and 27 → responses 23 and 25. The lesson, lab, validator and tests use 24/26/28 (average 26.00) and 0/23/25 (average 16.00). See the comment in `tests/validate-data.mjs`.
 - **MLFQ details.** The brief fixes three queues with slices 8/16/FIFO and a boost every 50 ticks but leaves edge cases open. This implementation documents exact tie-breaking, arrival-before-expired ordering in RR, current-job-first boosts, and front-of-queue preservation for preempted MLFQ jobs in the README and code. It is CPU-only: there is no block/yield action.
 - **Round Robin tie cases.** With equal bursts and simultaneous arrivals, RR q=2 behaves like FCFS because each job finishes inside its first quantum; tests use the classic A(0,5), B(0,5), C(0,5) case to show rotation (avg turnaround 14.0, avg response 2.0).

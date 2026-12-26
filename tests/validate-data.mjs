@@ -7,6 +7,7 @@ import {
   LESSONS, MODULES, SEARCH_TOOLS, TOTAL_STEPS, getLesson, getLessonPosition, buildSearchIndex,
 } from '../js/lessons.js';
 import { VIEW_KINDS } from '../js/views.js';
+import { ICON_NAMES, hasIcon } from '../js/icons.js';
 import {
   POLICIES, POLICY_INFO, PRESETS, MLFQ_BOOST_EVERY, MLFQ_SLICES, simulate, comparePolicies, bestByMetric, normalizeProcesses,
 } from '../js/scheduler.js';
@@ -117,9 +118,32 @@ test('TOTAL_STEPS adds up and every lesson has 5–7 steps', () => {
   assert.ok(total >= 90, 'expected roughly 90+ steps');
 });
 
+section('Icon set');
+
+const REQUIRED_ICONS = [
+  'cpu', 'ram', 'disk', 'ssd', 'nic', 'network', 'kernel', 'program', 'browser', 'editor', 'compiler',
+  'process', 'thread', 'file', 'folder', 'socket', 'pipe', 'page', 'frame', 'tlb', 'lock', 'semaphore',
+  'clock', 'signal', 'container', 'queue', 'cursor', 'db',
+];
+
+test('icon set exports unique names and covers every requested icon', () => {
+  assert.ok(Array.isArray(ICON_NAMES) && ICON_NAMES.length >= 28);
+  assert.equal(new Set(ICON_NAMES).size, ICON_NAMES.length, 'duplicate icon name');
+  for (const name of REQUIRED_ICONS) {
+    assert.ok(hasIcon(name), `missing required icon: ${name}`);
+    assert.ok(ICON_NAMES.includes(name), `icon not listed: ${name}`);
+  }
+  assert.equal(hasIcon('not-an-icon'), false);
+  assert.equal(hasIcon(null), false);
+});
+
 section('Lesson fields, prose and schema');
 
 const KNOWN = new Set(VIEW_KINDS);
+const optionalIcon = (obj, where) => {
+  if (obj == null || obj.icon == null) return;
+  assert.ok(typeof obj.icon === 'string' && hasIcon(obj.icon), `${where}: unknown icon ${JSON.stringify(obj.icon)}`);
+};
 
 function validateView(view, where) {
   assert.ok(view && typeof view === 'object', `${where}: view missing`);
@@ -132,24 +156,31 @@ function validateView(view, where) {
   const str = (value, label) => assert.ok(typeof value === 'string' && value.trim().length > 0, `${where}: ${label} missing`);
   switch (view.kind) {
     case 'steps':
-      for (const item of arr(view.items, 'items')) { str(item.title, 'item.title'); str(item.text, 'item.text'); }
+      for (const item of arr(view.items, 'items')) { str(item.title, 'item.title'); str(item.text, 'item.text'); optionalIcon(item, `${where}: steps item`); }
       break;
     case 'kv':
-      for (const row of arr(view.rows, 'rows')) { str(row.k, 'row.k'); str(row.v, 'row.v'); }
+      for (const row of arr(view.rows, 'rows')) { str(row.k, 'row.k'); str(row.v, 'row.v'); optionalIcon(row, `${where}: kv row`); }
       break;
     case 'layers':
       assert.ok(view.layers || view.split, `${where}: layers needs layers or split`);
-      if (view.layers) for (const layer of arr(view.layers, 'layers')) { str(layer.label, 'layer.label'); str(layer.detail, 'layer.detail'); }
+      if (view.layers) for (const layer of arr(view.layers, 'layers')) {
+        str(layer.label, 'layer.label'); str(layer.detail, 'layer.detail'); optionalIcon(layer, `${where}: layer`);
+        if (layer.items) for (const item of arr(layer.items, 'layer.items')) { str(item.label, 'layer item label'); optionalIcon(item, `${where}: layer item`); }
+        if (layer.parts) for (const part of arr(layer.parts, 'layer.parts')) { str(part.label, 'layer part label'); optionalIcon(part, `${where}: layer part`); }
+      }
       if (view.split) {
         for (const side of ['left', 'right']) {
           const block = view.split[side];
           assert.ok(block && block.title, `${where}: split.${side}.title`);
-          for (const item of arr(block.items, `split.${side}.items`)) { str(item.label, 'split item label'); str(item.detail, 'split item detail'); }
+          optionalIcon(block, `${where}: split.${side}`);
+          if (block.flow != null) assert.equal(typeof block.flow, 'boolean', `${where}: split.${side}.flow`);
+          if (block.foot != null) str(block.foot, `split.${side}.foot`);
+          for (const item of arr(block.items, `split.${side}.items`)) { str(item.label, 'split item label'); str(item.detail, 'split item detail'); optionalIcon(item, `${where}: split item`); }
         }
       }
       break;
     case 'path':
-      for (const node of arr(view.nodes, 'nodes')) { str(node.label, 'node.label'); str(node.detail, 'node.detail'); }
+      for (const node of arr(view.nodes, 'nodes')) { str(node.label, 'node.label'); str(node.detail, 'node.detail'); optionalIcon(node, `${where}: path node`); }
       if (view.callouts) for (const c of view.callouts) { str(c.label, 'callout.label'); str(c.text, 'callout.text'); }
       break;
     case 'annotation':
@@ -157,10 +188,10 @@ function validateView(view, where) {
       if (view.annotations) for (const a of arr(view.annotations, 'annotations')) { str(a.label, 'annotation.label'); str(a.text, 'annotation.text'); }
       break;
     case 'cost':
-      for (const item of arr(view.items, 'items')) { str(item.label, 'cost.label'); str(item.value, 'cost.value'); assert.ok(Number.isFinite(item.pct), `${where}: cost.pct`); }
+      for (const item of arr(view.items, 'items')) { str(item.label, 'cost.label'); str(item.value, 'cost.value'); assert.ok(Number.isFinite(item.pct), `${where}: cost.pct`); optionalIcon(item, `${where}: cost item`); }
       break;
     case 'states':
-      for (const node of arr(view.nodes, 'nodes')) { str(node.id, 'state.id'); str(node.label, 'state.label'); str(node.detail, 'state.detail'); }
+      for (const node of arr(view.nodes, 'nodes')) { str(node.id, 'state.id'); str(node.label, 'state.label'); str(node.detail, 'state.detail'); optionalIcon(node, `${where}: state node`); }
       for (const tr of arr(view.transitions, 'transitions')) { str(tr.from, 'tr.from'); str(tr.to, 'tr.to'); str(tr.label, 'tr.label'); }
       break;
     case 'timeline': {
@@ -181,7 +212,7 @@ function validateView(view, where) {
       assert.equal(arr(view.fields, 'fields').reduce((sum, f) => sum + f.bits, 0), view.bits, `${where}: field bits must sum to ${view.bits}`);
       for (const f of view.fields) { str(f.label, 'field.label'); assert.ok(Number.isInteger(f.bits) && f.bits > 0, `${where}: field bits`); }
       if (view.example) {
-        for (const chip of arr(view.example.chips, 'example.chips')) { str(chip.label, 'chip.label'); str(chip.value, 'chip.value'); }
+        for (const chip of arr(view.example.chips, 'example.chips')) { str(chip.label, 'chip.label'); str(chip.value, 'chip.value'); optionalIcon(chip, `${where}: addr chip`); }
       }
       break;
     case 'pagetable':
@@ -193,12 +224,12 @@ function validateView(view, where) {
       break;
     case 'frames':
       assert.ok(view.groups || view.frames, `${where}: frames needs groups or frames`);
-      if (view.groups) for (const g of arr(view.groups, 'groups')) { str(g.label, 'group.label'); arr(g.frames, 'group.frames'); }
+      if (view.groups) for (const g of arr(view.groups, 'groups')) { str(g.label, 'group.label'); arr(g.frames, 'group.frames'); optionalIcon(g, `${where}: frame group`); }
       if (view.frames) arr(view.frames, 'frames');
       if (view.access) { assert.ok(view.access.page != null, `${where}: access.page`); assert.ok(['hit', 'miss'].includes(view.access.result), `${where}: access.result`); }
       break;
     case 'memmap':
-      for (const region of arr(view.regions, 'regions')) { str(region.label, 'region.label'); str(region.detail, 'region.detail'); }
+      for (const region of arr(view.regions, 'regions')) { str(region.label, 'region.label'); str(region.detail, 'region.detail'); optionalIcon(region, `${where}: memmap region`); if (region.addr != null) str(region.addr, 'region.addr'); }
       break;
     case 'freelist':
       for (const block of arr(view.blocks, 'blocks')) { assert.ok(Number.isFinite(block.size) && block.size > 0, `${where}: block.size`); str(block.label, 'block.label'); }
@@ -219,12 +250,15 @@ function validateView(view, where) {
       for (const c of arr(view.conditions, 'conditions')) { str(c.name, 'condition.name'); str(c.state, 'condition.state'); }
       break;
     case 'waitgraph':
-      for (const n of arr(view.nodes, 'nodes')) { str(n.id, 'node.id'); str(n.label, 'node.label'); assert.ok(['thread', 'resource'].includes(n.type), `${where}: node.type`); }
+      for (const n of arr(view.nodes, 'nodes')) { str(n.id, 'node.id'); str(n.label, 'node.label'); assert.ok(['thread', 'resource'].includes(n.type), `${where}: node.type`); optionalIcon(n, `${where}: waitgraph node`); }
       for (const e of arr(view.edges, 'edges')) { assert.ok(view.nodes.some((n) => n.id === e.from), `${where}: edge.from ${e.from}`); assert.ok(view.nodes.some((n) => n.id === e.to), `${where}: edge.to ${e.to}`); }
       if (view.verdict) { str(view.verdict.title, 'verdict.title'); str(view.verdict.text, 'verdict.text'); }
       break;
     case 'fsblocks':
-      for (const g of arr(view.groups, 'groups')) { str(g.label, 'group.label'); for (const b of arr(g.blocks, 'group.blocks')) str(b.label, 'block.label'); }
+      if (view.flow != null) {
+        for (const step of arr(view.flow, 'flow')) { str(step.label, 'flow.label'); optionalIcon(step, `${where}: fs flow`); }
+      }
+      for (const g of arr(view.groups, 'groups')) { str(g.label, 'group.label'); optionalIcon(g, `${where}: fs group`); for (const b of arr(g.blocks, 'group.blocks')) str(b.label, 'block.label'); }
       break;
     default:
       assert.fail(`no validator for view kind ${view.kind}`);
